@@ -1,7 +1,7 @@
 [project]
 name = "ai-support-simulator"
-version = "0.1.0"
-description = "Scenario-driven simulation framework for stress-testing AI customer support bots"
+version = "1.0.0"
+description = "Scenario-driven harness that stress-tests AI customer-support bots with dynamic multi-turn personas and a multi-dimensional rubric"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.100.0",
@@ -13,7 +13,8 @@ dependencies = [
     "redis>=5.0.0",
     "celery>=5.3.0",
     "httpx>=0.24.0",
-    "pyyaml>=6.0.0"
+    "pyyaml>=6.0.0",
+    "alembic>=1.13.0"
 ]
 
 [project.optional-dependencies]
@@ -22,3 +23,10 @@ dev = [
     "ruff>=0.1.0",
     "pyright>=1.1.0"
 ]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

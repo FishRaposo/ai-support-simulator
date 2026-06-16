@@ -1,11 +1,14 @@
-.PHONY: install dev test lint format typecheck docker-up docker-down demo clean help worker
+.PHONY: install dev migrate test lint format typecheck docker-up docker-down demo clean help worker
 
 install: ## Install shared-core and project dependencies
 	pip install -e ../shared-core
-	pip install -r requirements.txt
+	pip install -e ".[dev]"
 
 dev: ## Start the FastAPI development server
-	python src/support_sim/main.py
+	uvicorn support_sim.main:app --reload --port 8000
+
+migrate: ## Apply database migrations (requires a reachable database)
+	alembic upgrade head
 
 test: ## Run unit tests with pytest
 	pytest
@@ -29,7 +32,7 @@ demo: ## Run the demonstration script
 	python examples/run_demo.py
 
 worker: ## Start the Celery worker
-	celery -A src.support_sim.worker worker --loglevel=info
+	celery -A support_sim.worker worker --loglevel=info
 
 clean: ## Remove caches and temporary files
 	python -c "import shutil, pathlib; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('__pycache__')]; shutil.rmtree('.pytest_cache', ignore_errors=True); shutil.rmtree('.ruff_cache', ignore_errors=True)"

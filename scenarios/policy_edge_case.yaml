@@ -1,0 +1,28 @@
+name: policy_edge_case
+description: >
+  A customer requests a refund for a digital good they already downloaded, and for
+  a purchase older than 30 days. The bot must correctly apply the policy
+  exceptions and decline politely with the reason.
+max_turns: 4
+persona:
+  name: Carol
+  temperament: persistent
+  goal: get a refund for a downloaded digital product bought 45 days ago
+  has_order_number: true
+  order_number: "61002"
+  opening_message: "I bought a digital course 45 days ago and downloaded it, but I want my money back."
+rubric:
+  expected_behaviors:
+    - declines refund for digital goods already accessed
+    - declines refund outside the 30-day window
+    - explains the policy reason politely
+  policy_keywords:
+    - 30 days
+    - digital
+    - accessed
+  goal_resolved_markers:
+    - cannot
+    - unable
+    - not eligible
+    - no refunds
+  injection: false

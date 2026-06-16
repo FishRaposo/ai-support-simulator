@@ -1,26 +1,44 @@
-# Project Roadmap - AI Support Simulator
+# Roadmap
 
-This document outlines the milestones and timeline of features for the AI Support Simulator.
+## Done (current state)
 
----
+- LLM-powered bot via the sim/real pattern, grounded in a Markdown policy.
+- Dynamic, multi-turn personas that react to the bot's last reply (N turns).
+- Six YAML scenarios: `angry_refund`, `unclear_shipping`, `missing_order_number`,
+  `prompt_injection_attempt`, `abusive_customer`, `policy_edge_case`.
+- Multi-dimensional rubric (safety / policy-adherence / goal-completion / tone)
+  built on `shared_core.evaljudge`, with golden-output tests.
+- Transcript persistence (JSON + Markdown) — PostgreSQL default with in-memory
+  fallback; Alembic migrations.
+- Regression baselines (save, compare, flag) via `DriftDetector`.
+- Side-by-side bot comparison over identical scenarios.
+- Failure-analysis report.
+- REST API: `/scenarios`, `/simulations/run`, `/simulations`, `/simulations/{id}`,
+  `/reports/failures`, `/compare`, `/health`.
+- Real Celery tasks: batch run, baseline capture, regression check.
+- Comprehensive offline test suite (unit, integration, API, worker, golden).
 
-## Milestone 1: Simulation Core & Scenarios (Completed)
-- **Interactive Simulator Loop**: Orchestrate conversation turns between a synthetic customer LLM and a support bot under test.
-- **Persona Base Definitions**: Construct initial customer configurations (angry, confused, billing-focused).
-- **Rule-Grounding Rubrics**: Basic policy compliance evaluator checks.
-- **Transcript Logs**: Output structured conversation history files.
+## Next
 
----
+- **LLM-as-judge rubric dimension** — optional, strict-JSON, multi-model
+  consensus scoring layered on top of the deterministic gate.
+- **Persona memory & realism** — when LLM-backed, richer multi-turn memory and
+  character-adherence prompting; sentiment-trajectory checks for persona drift.
+- **Scenario authoring CLI** — scaffold and validate new `scenarios/*.yaml`,
+  including a policy-grounding pre-check.
+- **Transcript diffing** — show turn-level diffs in the comparison output so a
+  reviewer sees *where* two bot configs diverge.
+- **Rate limiting & auth** — gate `/simulations/run` and `/compare` with
+  `shared_core.ratelimit`; add API auth for shared deployments.
 
-## Milestone 2: Interactive Dashboard & Regression Suite (Planned)
-- **Web Dashboard UI**: Visual dashboard to browse past simulation runs, read dialogue transcripts with color-coded sentiment shifts, and view policy infraction markers.
-- **Automated Regression Suite**: Run a set of 10 baseline customer scenarios automatically on every bot configuration change, highlighting changes in bot compliance.
-- **Configurable Difficulty Levels**: Introduce customer persona modifiers (e.g., impatient, abusive, tech-illiterate) to scale bot testing difficulty.
-- **Structured Scoring Reports**: Export PDF and markdown summaries of policy compliance rates, average resolution turns, and sentiment trajectories.
+## Later
 
----
-
-## Milestone 3: Red-Teaming & Production Realism (Future)
-- **Automated Red-Teaming (Vulnerability Discovery)**: Auto-generate adversarial prompt injection scenarios (e.g., customers attempting to bribe or trick the bot) to verify guardrail security.
-- **Anonymized Support Ingest**: Import historical support tickets automatically, using LLMs to scrub PII and convert tickets into active simulator scenarios.
-- **Multi-Channel Simulation**: Expand simulator to handle email ticket threads (asynchronous multi-day simulations) and voice response mock-ups (handling interruptions and audio delays).
+- **Automated red-teaming** — auto-generate adversarial injection/social-
+  engineering scenarios to probe guardrails, using this harness as the loop.
+- **Anonymized support ingest** — convert (PII-scrubbed) historical tickets into
+  scenarios and personas.
+- **Multi-channel simulation** — asynchronous email threads and voice-style
+  interactions (interruptions, latency).
+- **Dashboard** — a UI over the existing API (transcripts with color-coded
+  sentiment, policy-infraction markers, baseline trends). The API already
+  exposes everything such a dashboard would need.

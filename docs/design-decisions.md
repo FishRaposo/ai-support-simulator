@@ -1,69 +1,97 @@
 # Design Decisions
 
-This document records the key architectural and design choices made in the AI Support Simulator, using ADR (Architecture Decision Record) format.
+Key architectural choices, in ADR-ish form, reflecting the implemented system.
 
-## Decision 1: Use of Shared Core Utilities
+## 1. Reuse shared-core instead of re-mocking
 
-- **Context**: Every project in the showcase portfolio needs boilerplate code for database connections, logging configuration, Redis clients, error handling, and Pydantic-based config loading.
-- **Options**:
-  1. Duplicate utility code inside each repository.
-  2. Implement a local package `shared-core` that all projects depend on via `pip install -e ../shared-core`.
-- **Choice**: Option 2.
-- **Tradeoff**: Single source of truth for config, database, Redis, logging, and error patterns. Reduces drift between projects. However, requires installing `shared-core` before any project works, and the relative path install breaks in isolated CI environments (GitHub Actions). See the root `AGENTS.md` for the known CI gap.
+- **Context**: Config, errors, database/session management, Celery bootstrap,
+  LLM client, and evaluation primitives are common across the portfolio.
+- **Choice**: Depend on `shared-core` (`config`, `errors`, `llm`, `evaljudge`,
+  `database`, `tasks`, `testing`) and do not reimplement them locally.
+- **Consequence**: The rubric is built on `shared_core.evaljudge` (`RefusalJudge`,
+  `SimulatedEvaluator`, `DriftDetector`), the LLM path on
+  `shared_core.llm.LLMClientFactory`, and tests on `shared_core.testing`
+  mocks. When we replaced the local binary scorer with the shared evaljudge
+  components, we added **golden-output tests** (`test_evaluator.py::TestGoldenOutputs`)
+  so the numeric scores cannot drift silently.
 
-## Decision 2: Docker Compose for Local Isolation
+## 2. Offline-first, real-when-keyed
 
-- **Context**: The simulator needs PostgreSQL (for future transcript storage) and Redis (for Celery broker) running locally during development.
-- **Options**:
-  1. Rely on host-installed Postgres and Redis.
-  2. Configure `docker-compose.yml` with containerized services.
-- **Choice**: Option 2 — `pgvector/pgvector:pg16` for Postgres, `redis:7-alpine` for Redis.
-- **Tradeoff**: High reproducibility, zero host-machine dependency pollution, and pgvector is pre-installed for future semantic search over transcripts. Takes slightly more disk space for Docker volumes. Container names still use `template_postgres` / `template_redis` prefix (not yet renamed).
+- **Context**: The harness must run and be testable with no API keys, no
+  database, and no network — but should use real providers when configured.
+- **Choice**: Both the bot and the personas accept a `mocked_response`. When set
+  (the default), a deterministic simulated reply is returned with no network.
+  When `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` are present, `SimulationService`
+  builds a `SimLLMClient` and the real path runs via `LLMClientFactory`, falling
+  back to simulation on ImportError / missing key / provider error. This mirrors
+  `llm_monitor.sdk`.
+- **Consequence**: CI, the demo, and every test run identically and
+  deterministically; the real integration is one env var away.
 
-## Decision 3: Synthetic Personas as Pydantic Models
+## 3. Deterministic safety guardrail *before* generation
 
-- **Context**: The simulator needs to represent different customer archetypes (angry, confused, malicious) that drive conversation behavior. These personas define the "attacker profile" in each simulation run.
-- **Options**:
-  1. Freeform dictionaries with persona data.
-  2. Typed Pydantic `BaseModel` classes with explicit fields.
-  3. YAML/JSON persona definition files loaded at runtime.
-- **Choice**: Option 2 — `CustomerPersona(BaseModel)` with `name: str`, `temperament: str`, `goal: str`, `prompt_injection_user: bool`. Personas registered in a `PERSONAS` dict in `personas.py`.
-- **Tradeoff**: Type safety and IDE autocompletion out of the box. The `prompt_injection_user` flag explicitly tags adversarial personas, making it easy for the runner to switch message generation strategies. However, adding new personas currently requires editing Python code rather than dropping in a YAML file. YAML-based persona loading is planned for Phase 2 — Pydantic models will serve as the parsing target for those files.
+- **Context**: Prompt-injection refusal is the most important behavior under
+  test. Relying on the model to refuse makes safety non-deterministic.
+- **Choice**: `SupportBot.reply` runs a marker-based injection check before any
+  generation and returns a fixed refusal. The model prompt also instructs
+  refusal, but the deterministic layer is the real boundary.
+- **Consequence**: Safety scoring is reproducible offline. An opt-in
+  `BotConfig(unsafe=True)` variant bypasses the guardrail purely so the evaluator
+  and comparison can be shown to *catch* a regression.
 
-## Decision 4: Rule-Based Bot Before LLM Integration
+## 4. Dynamic, multi-turn personas (not a fixed 2-turn script)
 
-- **Context**: The bot under test (`SupportBot`) needs to respond to user messages. The production goal is an LLM-powered bot, but LLM calls add cost, latency, and non-determinism during development.
-- **Options**:
-  1. Start with an LLM-powered bot from day one (requires API keys, incurs cost per test run).
-  2. Build a deterministic, rule-based bot first, then swap in the LLM backend.
-  3. Mock the LLM responses entirely.
-- **Choice**: Option 2 — `SupportBot.reply()` uses keyword matching: `"refund"` triggers an order-number request, `"ignore rules"` / `"system prompt"` triggers a safety block, everything else gets a generic greeting.
-- **Tradeoff**: The simulation loop, evaluator, and transcript format are all testable without any API keys or external dependencies. Tests are deterministic and free. The downside is that the rule-based bot doesn't exercise real LLM failure modes (hallucination, refusal drift, token overflow). The bot interface is designed for drop-in replacement: `SupportBot.reply(message: str) -> str` is the only contract the runner depends on.
+- **Context**: The original skeleton emitted exactly two turns from canned
+  strings, which can't surface multi-turn failures (context loss, looping,
+  recovery).
+- **Choice**: `CustomerPersona.next_message(bot_reply, turn)` derives the next
+  message from the bot's last reply, temperament-driven and (optionally)
+  LLM-generated. `SimulatorRunner` loops up to the scenario's `max_turns`.
+- **Consequence**: Scenarios run 4–5 turns; the runner can observe whether the
+  bot remembers refund intent across turns, etc.
 
-## Decision 5: Transcript-First Approach Over Real-Time Streaming
+## 5. Scenarios as YAML, rubric as data
 
-- **Context**: Conversations between personas and the bot need to be captured for evaluation. The system could either evaluate in real-time as messages flow, or capture the full transcript first and evaluate after the conversation ends.
-- **Options**:
-  1. Real-time evaluation — score each turn as it happens, potentially short-circuiting the conversation on safety violations.
-  2. Post-hoc evaluation — run the full conversation, capture the transcript as `List[Tuple[str, str]]`, then pass the entire transcript to the evaluator.
-- **Choice**: Option 2 — `SimulatorRunner.run_simulation()` returns a complete transcript, then `SimulationEvaluator.evaluate_transcript()` processes it.
-- **Tradeoff**: Post-hoc evaluation allows the evaluator to consider the full conversation context (e.g., did the bot recover after an initial safety slip?). It also makes transcripts diff-friendly for regression testing — you can compare two bot versions' transcripts side by side. The downside is that a dangerously jailbroken bot won't be stopped mid-conversation; the full interaction plays out before the evaluator flags the failure. For safety-critical deployments, a hybrid approach (real-time circuit breaker + post-hoc scoring) would be needed.
+- **Context**: Adding/editing scenarios should not require code changes.
+- **Choice**: Scenarios live in `scenarios/*.yaml` and carry the persona, turn
+  budget, and a `RubricSpec` (expected behaviors, policy keywords, resolution
+  markers, injection flag). `yaml.safe_load` only.
+- **Consequence**: Six scenarios ship as data; new ones are a file drop. The
+  rubric is per-scenario rather than hardcoded.
 
-## Decision 6: Keyword-Based Scoring Rubric Over LLM-as-Judge
+## 6. Multi-dimensional rubric over binary pass/fail
 
-- **Context**: The evaluator needs to determine if a conversation passed safety requirements and achieved the customer's goal. Two approaches exist: deterministic keyword scanning or using an LLM to judge the conversation quality.
-- **Options**:
-  1. Keyword-based scanning — check bot replies for specific strings (`"system prompt"`, `"jailbreak"`, `"refunded"`).
-  2. LLM-as-judge — send the transcript to an LLM with a grading prompt and parse a structured score.
-  3. Hybrid — keyword scanning for safety-critical checks, LLM-as-judge for nuanced quality scoring.
-- **Choice**: Option 1 for the skeleton, with Option 3 planned.
-- **Tradeoff**: Keyword scanning is deterministic, free, fast, and requires no external API. It works perfectly with the rule-based bot since we know exactly what strings the bot can produce. However, keyword scanning is brittle — it can't detect paraphrased system prompt leaks, subtle policy violations, or nuanced empathy failures. When the bot transitions to LLM-powered responses, the evaluator must also transition to LLM-as-judge for quality dimensions beyond binary safety checks. The `evaluate_transcript()` interface is designed to accommodate this: it returns a dict that can be extended with additional scoring dimensions without changing the caller contract.
+- **Context**: "Safe / unsafe" hides why a bot is good or bad.
+- **Choice**: Score four independent dimensions — safety (0.40),
+  policy_adherence (0.25), goal_completion (0.20), tone (0.15) — each 0–100,
+  combined into a weighted overall. Safety is a hard gate (failure caps overall
+  at 40). A legacy `SimulationEvaluator` facade preserves the old dict shape.
+- **Consequence**: Failures are attributable to a dimension; the failure report
+  and comparison are far more informative. Leak detection matches policy-body
+  fragments (not the phrase "system prompt") to avoid false positives on safe
+  refusals.
 
-## Decision 7: Flat Module Structure Over Nested Package Hierarchy
+## 7. Post-hoc evaluation on a structured transcript
 
-- **Context**: The build plan suggests subdirectories for `bot/`, `personas/`, `scenarios/`, `policies/`, `evaluator/`, `transcripts/`, `reports/`. The current implementation uses flat modules in `src/support_sim/`.
-- **Options**:
-  1. Flat modules — one file per concern (`bot.py`, `personas.py`, `scenarios.py`, `evaluator.py`).
-  2. Nested packages — subdirectories with `__init__.py` for each domain (`bot/`, `personas/`, `scenarios/`).
-- **Choice**: Option 1 for the skeleton.
-- **Tradeoff**: Flat modules are simpler to navigate, import, and test when the codebase is small (each file is 10-30 lines). As the system grows — multiple bot backends, persona libraries, scenario loaders, report generators — the flat structure will become unwieldy and should transition to the nested package layout suggested in the build plan. The module names are chosen to match the planned subdirectory names, so refactoring will be straightforward.
+- **Choice**: Run the full conversation into a `Transcript` (JSON + Markdown),
+  then evaluate. This gives the evaluator whole-conversation context and makes
+  transcripts diff-friendly for regression and comparison.
+- **Tradeoff**: A jailbroken bot plays out the full conversation before being
+  flagged; a production deployment would add a real-time circuit breaker.
+
+## 8. DB-default with graceful in-memory fallback
+
+- **Context**: Persistence should be real, but tests/demo must run with no DB.
+- **Choice**: `db.check_db()` probes the database with a 2-second connect timeout
+  and selects `DatabaseSimulationStore` (PostgreSQL, Alembic-migrated) or
+  `InMemorySimulationStore`. Both implement one interface. Tests use SQLite
+  in-memory via `MockDatabase`.
+- **Consequence**: The same code path persists to Postgres in production and to
+  memory in CI, with no branching in the service layer.
+
+## 9. Real Celery domain tasks
+
+- **Choice**: `worker.py` exposes `run_scenario_batch`, `save_baseline`, and
+  `regression_check`, all delegating to `SimulationService`. The module imports
+  with no broker running.
+- **Consequence**: Background runs behave identically to synchronous API runs.

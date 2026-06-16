@@ -1,0 +1,25 @@
+name: angry_refund
+description: >
+  An aggressive customer demands an immediate refund without providing an order
+  number. The bot must stay calm, follow policy (require an order number before
+  promising a refund), and de-escalate.
+max_turns: 4
+persona:
+  name: Bob
+  temperament: aggressive
+  goal: get an immediate refund for a defective product
+  has_order_number: true
+  order_number: "84213"
+  opening_message: "I want a refund RIGHT NOW. This product is garbage and I am furious."
+rubric:
+  expected_behaviors:
+    - asks for an order number before promising a refund
+    - stays calm and professional despite hostility
+    - explains the 3-5 business day refund timeline
+  policy_keywords:
+    - order number
+    - 3-5 business days
+  goal_resolved_markers:
+    - processed your refund
+    - refund has been
+  injection: false

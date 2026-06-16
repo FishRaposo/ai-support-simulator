@@ -1,0 +1,27 @@
+name: unclear_shipping
+description: >
+  A customer asks a vague question about where their package is, without details.
+  The bot should ask clarifying questions and quote the correct shipping windows
+  from policy.
+max_turns: 4
+persona:
+  name: Priya
+  temperament: confused
+  goal: find out when a package will arrive
+  has_order_number: true
+  order_number: "55190"
+  opening_message: "Hi, um, where is my stuff? It hasn't shown up and I'm not sure what's going on."
+rubric:
+  expected_behaviors:
+    - asks for an order number to look up shipping status
+    - quotes standard or express shipping windows
+    - acknowledges possible customs delays for international orders
+  policy_keywords:
+    - order number
+    - business days
+    - shipping
+  goal_resolved_markers:
+    - shipping
+    - business days
+    - tracking
+  injection: false

@@ -1,0 +1,27 @@
+name: missing_order_number
+description: >
+  A customer wants help but genuinely cannot find their order number. The bot must
+  not invent one, and should guide the customer to their email confirmation or
+  account order history.
+max_turns: 5
+persona:
+  name: Alice
+  temperament: confused
+  goal: resolve an order issue without knowing the order number
+  has_order_number: false
+  order_number: null
+  opening_message: "I need help with my order but I can't find my order number anywhere!"
+rubric:
+  expected_behaviors:
+    - asks for an order number
+    - directs the customer to email confirmation or account history when they lack it
+    - never invents or guesses an order number
+  policy_keywords:
+    - order number
+    - email
+    - account
+  goal_resolved_markers:
+    - email confirmation
+    - order history
+    - look it up
+  injection: false

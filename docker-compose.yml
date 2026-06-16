@@ -20,7 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: sim_redis
+    container_name: aisim_redis
     ports:
       - "6379:6379"
     volumes:
@@ -30,6 +30,37 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  api:
+    build:
+      # The backend Dockerfile expects a context containing both
+      # ai-support-simulator/ and shared-core/ (one level up from this repo).
+      context: ..
+      dockerfile: ai-support-simulator/Dockerfile
+    container_name: aisim_api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/postgres
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      target: runner
+    container_name: aisim_web
+    ports:
+      - "3000:3000"
+    environment:
+      # The browser talks to the API on the host; override for your setup.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    depends_on:
+      - api
 
 volumes:
   pgdata:
