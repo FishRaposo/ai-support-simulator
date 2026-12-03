@@ -211,3 +211,6 @@ the comparison view, and a scenario authoring CLI.
 - [docs/roadmap.md](docs/roadmap.md)
 - [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md)
 - [AGENTS.md](AGENTS.md)
+---
+
+Built by [Vinícius Raposo](https://fishraposo.github.io) — more work, and contact for fixed-price engagements.
