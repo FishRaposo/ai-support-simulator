@@ -1,3 +1,9 @@
+> **Archived.** This repository is kept as a historical reference and is no longer maintained.
+> For current work, see the [portfolio](https://fishraposo.github.io).
+> Current successor: **[triage-agent](https://github.com/FishRaposo/triage-agent)**.
+
+---
+
 # ai-support-simulator
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688) ![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-e92063) ![Celery](https://img.shields.io/badge/Celery-5.3%2B-37814a) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow)
